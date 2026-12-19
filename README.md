@@ -3,6 +3,10 @@ Per-vertex stereo color sharing in VR decided by gloss and distance
 
 CSE4330 VR 최종 프로젝트 (서강대학교, 반우인, 1인 팀)
 
+![공유 지도 전환](docs/demo_sharemap.gif)
+
+Quest 3S 데모에서 ④ 제안 규칙에서 공유 지도로 바꾸는 장면이다. 파랑 = 두 규칙 모두 공유, 초록 = 제안 규칙만 공유, 빨강 = 둘 다 눈마다 계산, 노랑 = 75° 밖.
+
 VR은 두 눈의 화면을 따로 그리므로 같은 표면의 색을 두 번 계산한다.
 이 프로젝트는 꼭짓점마다 3차 SH의 방향 기울기 최댓값 s를 미리 구하고,
 두 눈 색 차이의 상한 s·IPD/(2r)이 1/255보다 작은 꼭짓점만
