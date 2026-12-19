@@ -1,0 +1,35 @@
+# Unity가 다시 만드는 것
+My_project/[Ll]ibrary/
+My_project/[Tt]emp/
+My_project/[Ll]ogs/
+My_project/[Oo]bj/
+My_project/[Bb]uild/
+My_project/[Uu]ser[Ss]ettings/
+My_project/.utmp/
+My_project/*.csproj
+My_project/*.sln*
+builds/
+
+# 용량이 크거나 스크립트로 다시 만드는 데이터
+My_project/Assets/Data/bistro.bytes
+scene1/out/
+scene1/bob/
+scene2/out/bistro.npz
+scene2/export/*.obj
+scene2/export/*.mtl
+scene2/export_r15/
+scene2/Bistro_v5_2/
+Bistro_v5_2/
+splats/
+captures/
+
+# 예전 측정 (선형 값, v1 장면) / 대체된 스크립트
+analysis/scene1_linear/
+analysis/scene2_r15/
+ 
+# 기타
+__pycache__/
+*.pyc
+.DS_Store
+__MACOSX/   
+hw1_to_5/    

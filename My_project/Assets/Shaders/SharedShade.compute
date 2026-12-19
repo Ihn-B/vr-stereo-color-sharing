@@ -1,0 +1,108 @@
+#pragma kernel Decide
+
+#include "SHCommon.hlsl"
+
+// 물체 하나 단위로 dispatch (SHMesh마다 한 번)
+StructuredBuffer<float3> _PosOS;      // 물체 좌표 위치 (SHMesh.PosOS)
+StructuredBuffer<float3> _NrmOS;      // 물체 좌표 법선 (SHMesh.NrmOS)
+StructuredBuffer<float>  _S;          // SHMesh의 s 버퍼
+
+RWStructuredBuffer<uint>   _SharedFlag;   // 1 = 공유
+RWStructuredBuffer<float3> _SharedColor;  // 공유 꼭짓점의 가운데 색
+RWStructuredBuffer<uint>   _Counters;     // [0] 앞면 중 공유, [1] 앞면, [2] 75° 안
+
+float4x4 _O2W;
+float4x4 _W2O;
+int      _VertexCount;
+float4   _EyeL;
+float4   _EyeR;
+float    _Tau;
+float    _IPD;
+float    _RStar;
+float    _ShareMaxCos;
+int      _Method;   // 1:모두 공유 2:거리 3:제안 4:오라클(75°) 5:오라클(제한 없음)
+                    // 0(눈마다)은 dispatch하지 않음
+
+groupshared uint gsShared;
+groupshared uint gsFront;
+groupshared uint gsCone;
+
+// SHVertexColor와 같은 규약: 눈 → 점, 물체 좌표, 정규화
+float3 DirOS(float3 pWS, float3 eye)
+{
+    return normalize(mul((float3x3)_W2O, normalize(pWS - eye)));
+}
+
+[numthreads(256, 1, 1)]
+void Decide(uint3 id : SV_DispatchThreadID, uint gi : SV_GroupIndex)
+{
+    if (gi == 0) { gsShared = 0; gsFront = 0; gsCone = 0; }
+    GroupMemoryBarrierWithGroupSync();
+
+    uint v = id.x;
+    bool share = false, front = false, inCone = false;
+
+    if (v < (uint)_VertexCount)
+    {
+        float3 p = mul(_O2W, float4(_PosOS[v], 1)).xyz;
+        float3 n = normalize(mul(_NrmOS[v], (float3x3)_W2O));   // = TransformObjectToWorldNormal
+
+        float3 eyeL = _EyeL.xyz;
+        float3 eyeR = _EyeR.xyz;
+        float3 eyeM = 0.5 * (eyeL + eyeR);
+
+        float  r     = distance(p, eyeM);
+        float3 toEye = (eyeM - p) / max(r, 1e-6);
+        float  c     = dot(n, toEye);
+        front  = c > 0;               // DemoCycle의 분모와 같음
+        inCone = c > _ShareMaxCos;    // 75° 안
+
+        float3 colorM = 0;
+        bool   ready  = false;
+
+        if (_Method == 1)                       // ② 모두 공유 (각도 조건 없음, 기존과 같음)
+        {
+            share = true;
+        }
+        else if (_Method == 2)                  // ③ 거리 규칙
+        {
+            share = inCone && (r > _RStar);
+        }
+        else if (_Method == 3)                  // ④ 제안 규칙
+        {
+            share = inCone && (_S[v] * _IPD / (2 * r) < _Tau);
+        }
+        else if (_Method >= 4)                  // ⑤⑥ 오라클: 세 방향을 실제로 계산
+        {
+            colorM    = ShadeCost(v, DirOS(p, eyeM));
+            float3 cM = ToDisplay(colorM);
+            float3 cL = ToDisplay(ShadeCost(v, DirOS(p, eyeL)));
+            float3 cR = ToDisplay(ShadeCost(v, DirOS(p, eyeR)));
+
+            float3 eL = abs(cM - cL);
+            float3 eR = abs(cM - cR);
+            float  err = max(max(max(eL.r, eL.g), eL.b),
+                             max(max(eR.r, eR.g), eR.b));
+
+            bool ok = err < _Tau;
+            share = (_Method == 4) ? (inCone && ok) : ok;
+            ready = true;
+        }
+
+        _SharedFlag[v] = share ? 1u : 0u;
+        if (share)
+            _SharedColor[v] = ready ? colorM : ShadeCost(v, DirOS(p, eyeM));  // 공유 색은 여기서 1번
+    }
+
+    if (share && front) InterlockedAdd(gsShared, 1u);
+    if (front)          InterlockedAdd(gsFront,  1u);
+    if (inCone)         InterlockedAdd(gsCone,   1u);
+    GroupMemoryBarrierWithGroupSync();
+
+    if (gi == 0)
+    {
+        InterlockedAdd(_Counters[0], gsShared);
+        InterlockedAdd(_Counters[1], gsFront);
+        InterlockedAdd(_Counters[2], gsCone);
+    }
+}
